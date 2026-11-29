@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import SampleLifecycleRail from '../components/SampleLifecycleRail';
 import ThemeToggle from '../components/ThemeToggle';
-import { ArrowRight, ShieldCheck, Zap, Activity } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Zap, Activity, Sparkles } from 'lucide-react';
 
 export default function LandingPage() {
   return (
@@ -31,6 +31,22 @@ export default function LandingPage() {
           </Link>
 
           <nav className="landing-nav-links" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <Link
+              to="/login?demo=1"
+              className="btn btn-ghost btn-sm"
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                color: 'var(--color-signal)',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <Sparkles size={13} />
+              <span>Explore Demo</span>
+            </Link>
             <Link
               to="/login"
               className="btn btn-ghost btn-sm"
@@ -86,6 +102,19 @@ export default function LandingPage() {
                 }}
               >
                 Sign In
+              </Link>
+              <Link
+                to="/login?demo=1"
+                className="btn btn-secondary btn-lg"
+                style={{
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Sparkles size={16} style={{ color: 'var(--color-signal)' }} />
+                <span>Explore Demo Account</span>
               </Link>
             </div>
 
@@ -232,7 +261,7 @@ Trace: otel-trace-id=4bf92f3577b34da6a3ce929d0e0e4736`}
         {/* Footer */}
         <footer className="landing-footer">
           <div>
-            <span>© 2026 Notify Platform. Built with Java 25, Spring Boot 4, and React.</span>
+            <span>© 2026 Notify Platform. All rights reserved.</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
             <Link to="/login" className="btn btn-ghost btn-sm" style={{ textDecoration: 'none' }}>

@@ -48,30 +48,11 @@ export default function AdminDashboardShell() {
       </div>
 
       {/* 2. Shell Body with Sidebar and Main Content */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <div className="admin-shell-body">
         {/* Left Sidebar */}
-        <aside
-          className="admin-sidebar"
-          style={{
-            width: 240,
-            backgroundColor: 'var(--color-sidebar-bg)',
-            color: '#FFFFFF',
-            display: 'flex',
-            flexDirection: 'column',
-            flexShrink: 0,
-            borderRight: '1px solid var(--color-sidebar-border)',
-          }}
-        >
+        <aside className="admin-sidebar">
           {/* Brand */}
-          <div
-            style={{
-              height: 54,
-              display: 'flex',
-              alignItems: 'center',
-              padding: '0 20px',
-              borderBottom: '1px solid var(--color-sidebar-border)',
-            }}
-          >
+          <div className="admin-sidebar-brand">
             <div
               style={{
                 width: 28,
@@ -95,7 +76,7 @@ export default function AdminDashboardShell() {
           </div>
 
           {/* Nav Items */}
-          <nav style={{ flex: 1, padding: '16px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <nav className="admin-sidebar-nav">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -113,14 +94,8 @@ export default function AdminDashboardShell() {
           </nav>
 
           {/* Footer Operator Info */}
-          <div
-            style={{
-              padding: '16px 16px',
-              borderTop: '1px solid var(--color-sidebar-border)',
-              backgroundColor: 'rgba(0,0,0,0.2)',
-            }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 12 }}>
+          <div className="admin-sidebar-footer">
+            <div className="admin-operator-info">
               <span
                 style={{
                   fontSize: 12,
@@ -167,14 +142,7 @@ export default function AdminDashboardShell() {
         </aside>
 
         {/* Main Content Area */}
-        <main
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '24px 28px',
-            backgroundColor: 'var(--color-chalk)',
-          }}
-        >
+        <main className="admin-main">
           <div style={{ maxWidth: 1240, margin: '0 auto' }}>
             <Outlet />
           </div>

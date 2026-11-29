@@ -1,6 +1,6 @@
-import { useState, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Sparkles, ArrowRight } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import ThemeToggle from '../components/ThemeToggle';
 import { isGoogleEmail } from '../utils/authValidation';
@@ -48,6 +48,24 @@ export default function LoginPage({ initialSignup = false }: { initialSignup?: b
       setSubmitting(false);
     }
   }
+
+  async function handleDemoLogin() {
+    setError('');
+    setSubmitting(true);
+    try {
+      await login('demo@gmail.com', 'DemoTenant2026!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Demo account sign in failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('demo')) {
+      handleDemoLogin();
+    }
+  }, []);
 
   return (
     <div className="login-container">
@@ -161,6 +179,61 @@ export default function LoginPage({ initialSignup = false }: { initialSignup?: b
             {submitting ? 'Please wait…' : (isSignup ? 'Create Account' : 'Sign In')}
           </button>
         </form>
+
+        {/* Visitor Demo Account Access */}
+        <div style={{ display: 'flex', alignItems: 'center', margin: '18px 0 14px', gap: 12 }}>
+          <div style={{ flex: 1, height: 1, backgroundColor: 'var(--color-rail)' }} />
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--color-ink-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            or explore
+          </span>
+          <div style={{ flex: 1, height: 1, backgroundColor: 'var(--color-rail)' }} />
+        </div>
+
+        <div
+          className="demo-account-card"
+          style={{
+            padding: '14px 16px',
+            borderRadius: 'var(--radius-control)',
+            backgroundColor: 'var(--color-chalk)',
+            border: '1px solid var(--color-rail)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-harbor)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={15} style={{ color: 'var(--color-signal)' }} />
+              Explore as Visitor
+            </span>
+            <span className="badge-mono" style={{ fontSize: 10, padding: '1px 6px', backgroundColor: 'var(--color-paper)' }}>
+              Live Demo
+            </span>
+          </div>
+          <p style={{ fontSize: 12, color: 'var(--color-ink-2)', margin: 0, lineHeight: 1.5 }}>
+            Explore a pre-configured tenant workspace with live delivery metrics, sent &amp; failed notifications, templates, and DLQ entries.
+          </p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleDemoLogin}
+            disabled={submitting}
+            style={{
+              width: '100%',
+              padding: '9px 14px',
+              fontSize: 12,
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 2,
+            }}
+          >
+            <span>{submitting ? 'Entering Demo Workspace…' : 'Use Demo Account to Explore'}</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
 
         <div className="login-footer">
           <button

@@ -29,7 +29,6 @@ import {
   Webhook,
   Inbox,
   Settings,
-  ShieldCheck,
   Zap,
   Activity,
 } from 'lucide-react';
@@ -369,23 +368,6 @@ function OverviewContent() {
           )}
         </div>
       )}
-
-      {/* Platform Invariants Panel */}
-      <div className="panel" style={{ padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <ShieldCheck size={18} style={{ color: 'var(--color-signal)' }} />
-          <h2 style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-harbor)' }}>
-            Architecture & Delivery Invariants
-          </h2>
-        </div>
-        <ul style={{ paddingLeft: 20, color: 'var(--color-ink-2)', fontSize: 13, lineHeight: 1.8 }}>
-          <li><strong>Authoritative Database:</strong> PostgreSQL is the single source of truth; Kafka messages carry identifiers only.</li>
-          <li><strong>Deterministic Clock:</strong> Time in business domains is always accessed via injected <code className="mono">Clock</code> (UTC).</li>
-          <li><strong>Safe Error Structure:</strong> RFC 9457 <code className="mono">application/problem+json</code> with frozen ErrorCode specifications.</li>
-          <li><strong>Zero Inline Side-effects:</strong> API controllers return 202 on durable accept and never invoke outbound provider HTTP calls inline.</li>
-          <li><strong>Tenant Isolation:</strong> Identity from verified credentials only. Cross-tenant access returns 404.</li>
-        </ul>
-      </div>
     </div>
   );
 }
