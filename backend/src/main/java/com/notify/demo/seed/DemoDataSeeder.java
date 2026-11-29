@@ -189,11 +189,12 @@ public class DemoDataSeeder implements ApplicationRunner {
                 INSERT INTO dead_letter_entries (tenant_id, notification_id, channel, reason, last_error_code,
                     attempt_count, status)
                 VALUES (?, ?, ?, 'MAX_RETRIES_EXCEEDED', 'PROVIDER_UNAVAILABLE', 5, 'OPEN')
+                ON CONFLICT (notification_id) DO NOTHING
                 """, tenantId, notificationId, channel);
         jdbc.update("""
-                INSERT INTO notification_status_history (id, tenant_id, notification_id, from_status, to_status,
-                    dispatch_generation, reason, actor, created_at)
-                VALUES (gen_random_uuid(), ?, ?, 'FAILED', 'DLQ', 1, 'Exhausted maximum retry budget (5/5)', 'SYSTEM', now())
+                INSERT INTO notification_status_history (tenant_id, notification_id, from_status, to_status,
+                    reason, actor, occurred_at)
+                VALUES (?, ?, 'FAILED', 'DLQ', 'Exhausted retry budget (5/5)', 'SYSTEM', now())
                 """, tenantId, notificationId);
     }
 }

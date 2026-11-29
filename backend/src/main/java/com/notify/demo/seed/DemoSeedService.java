@@ -51,22 +51,36 @@ public class DemoSeedService {
 
     @Transactional
     public Map<String, Object> seedDemoTenant() {
-        // 1. Locate or create tenant
-        TenantEntity tenant = tenantRepository.findBySlug(ACME)
-                .orElseGet(() -> tenantRepository.save(new TenantEntity("Acme Corp", ACME)));
-        UUID tenantId = tenant.getId();
+        // 1. Locate tenant for demo@gmail.com or fallback to demo-workspace / acme
+        UUID tenantId;
+        String tenantSlug;
+        var existingUser = jdbc.query(
+                "SELECT tenant_id FROM tenant_users WHERE lower(email) = 'demo@gmail.com'",
+                (rs, rowNum) -> (UUID) rs.getObject("tenant_id")
+        );
 
-        // 2. Ensure demo user exists
-        String hash = passwordEncoder != null
-                ? passwordEncoder.encode("DemoTenant2026!")
-                : "$2a$12$e8k4Vv5gX9T61p0u3e5sHeO1f0Vq8w3m7yK2r9t4w8x1z5v6p7q8r";
-        jdbc.update("""
-                INSERT INTO tenant_users (id, tenant_id, email, password_hash, role, email_verified, created_at, updated_at)
-                VALUES (?, ?, 'demo@gmail.com', ?, 'TENANT_OWNER', true, now(), now())
-                ON CONFLICT (email) DO NOTHING
-                """, UUID.randomUUID(), tenantId, hash);
+        if (!existingUser.isEmpty()) {
+            tenantId = existingUser.get(0);
+            tenantSlug = tenantRepository.findById(tenantId)
+                    .map(TenantEntity::getSlug)
+                    .orElse("demo-workspace");
+        } else {
+            TenantEntity tenant = tenantRepository.findBySlug("demo-workspace")
+                    .or(() -> tenantRepository.findBySlug(ACME))
+                    .orElseGet(() -> tenantRepository.save(new TenantEntity("Demo Workspace", "demo-workspace")));
+            tenantId = tenant.getId();
+            tenantSlug = tenant.getSlug();
 
-        // 3. Seed diverse templates
+            String hash = passwordEncoder != null
+                    ? passwordEncoder.encode("DemoTenant2026!")
+                    : "$2a$12$e8k4Vv5gX9T61p0u3e5sHeO1f0Vq8w3m7yK2r9t4w8x1z5v6p7q8r";
+            jdbc.update("""
+                    INSERT INTO tenant_users (id, tenant_id, email, password_hash, role, email_verified, created_at, updated_at)
+                    VALUES (?, ?, 'demo@gmail.com', ?, 'TENANT_OWNER', true, now(), now())
+                    """, UUID.randomUUID(), tenantId, hash);
+        }
+
+        // 2. Seed diverse templates
         seedTemplate(tenantId, "welcome-email", "EMAIL",
                 "Welcome to {{company}}", "Hello {{name}}, welcome aboard.");
         seedTemplate(tenantId, "order-shipped", "EMAIL",
@@ -76,7 +90,7 @@ public class DemoSeedService {
         seedTemplate(tenantId, "payment-webhook", "WEBHOOK",
                 "Webhook: payment.succeeded", "{\"event\":\"payment.succeeded\",\"amount\":{{amount}},\"currency\":\"USD\"}");
 
-        // 4. Seed notifications across statuses and channels
+        // 3. Seed notifications across statuses and channels
         int dlqCount = 0;
         int deliveredCount = 0;
         int failedCount = 0;
@@ -84,7 +98,7 @@ public class DemoSeedService {
         for (int i = 0; i < NOTIFICATIONS_PER_TENANT; i++) {
             String status = STATUS_SPREAD.get(i % STATUS_SPREAD.size());
             String channel = CHANNELS.get(i % CHANNELS.size());
-            UUID notificationId = seedNotification(tenantId, ACME, status, channel, i);
+            UUID notificationId = seedNotification(tenantId, tenantSlug, status, channel, i);
 
             if ("DLQ".equals(status)) {
                 seedDeadLetterEntry(tenantId, notificationId, channel, i);
@@ -97,12 +111,12 @@ public class DemoSeedService {
         }
 
         log.info("DemoSeedService: successfully seeded tenant {} (id={}) with {} notifications (DLQ: {}, Delivered: {}, Failed: {})",
-                ACME, tenantId, NOTIFICATIONS_PER_TENANT, dlqCount, deliveredCount, failedCount);
+                tenantSlug, tenantId, NOTIFICATIONS_PER_TENANT, dlqCount, deliveredCount, failedCount);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "SUCCESS");
         result.put("tenantId", tenantId);
-        result.put("tenantSlug", ACME);
+        result.put("tenantSlug", tenantSlug);
         result.put("totalNotifications", NOTIFICATIONS_PER_TENANT);
         result.put("dlqCount", dlqCount);
         result.put("deliveredCount", deliveredCount);
@@ -111,19 +125,24 @@ public class DemoSeedService {
     }
 
     public UUID seedTemplate(UUID tenantId, String name, String channel, String subject, String body) {
+        var existing = jdbc.query(
+                "SELECT id FROM templates WHERE tenant_id = ? AND lower(name) = lower(?) AND deleted_at IS NULL",
+                (rs, rowNum) -> (UUID) rs.getObject("id"),
+                tenantId, name);
+        if (!existing.isEmpty()) {
+            return existing.get(0);
+        }
+
         UUID templateId = UUID.randomUUID();
-        int inserted = jdbc.update("""
+        jdbc.update("""
                 INSERT INTO templates (id, tenant_id, name, channel, description)
                 VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (tenant_id, name) DO NOTHING
                 """, templateId, tenantId, name, channel, "Demo template " + name);
-        if (inserted > 0) {
-            jdbc.update("""
-                    INSERT INTO template_versions (tenant_id, template_id, version_number, status, subject,
-                        body, content_type)
-                    VALUES (?, ?, 1, 'PUBLISHED', ?, ?, 'TEXT')
-                    """, tenantId, templateId, subject, body);
-        }
+        jdbc.update("""
+                INSERT INTO template_versions (tenant_id, template_id, version_number, status, subject,
+                    body, content_type)
+                VALUES (?, ?, 1, 'PUBLISHED', ?, ?, 'TEXT')
+                """, tenantId, templateId, subject, body);
         return templateId;
     }
 
@@ -174,9 +193,9 @@ public class DemoSeedService {
                 """, tenantId, notificationId, channel, snapshot, Timestamp.from(now), Timestamp.from(now));
 
         jdbc.update("""
-                INSERT INTO notification_status_history (id, tenant_id, notification_id, from_status, to_status,
-                    dispatch_generation, reason, actor, created_at)
-                VALUES (gen_random_uuid(), ?, ?, 'FAILED', 'DLQ', 1, 'Exhausted maximum retry budget (5/5)', 'SYSTEM', ?)
+                INSERT INTO notification_status_history (tenant_id, notification_id, from_status, to_status,
+                    reason, actor, occurred_at)
+                VALUES (?, ?, 'FAILED', 'DLQ', 'Exhausted retry budget (5/5)', 'SYSTEM', ?)
                 """, tenantId, notificationId, Timestamp.from(now));
     }
 }
