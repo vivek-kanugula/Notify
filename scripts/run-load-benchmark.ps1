@@ -7,7 +7,7 @@
 # Prerequisites (reported honestly, never auto-installed):
 # - k6 on PATH (https://k6.io/docs/get-started/installation/)
 # - a running Notify backend (local profile) reachable at -BaseUrl
-# - an API key with the notifications:write scope
+# - an API key with the notifications:send scope
 #
 # Usage:
 # .\scripts\run-load-benchmark.ps1 -ApiKey "<key>" [-BaseUrl http://localhost:8080] [-Vus 200] [-Duration 60s]

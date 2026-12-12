@@ -313,12 +313,12 @@ public class SseStreamRegistry {
 
     /** Gives up on cleaning a stream up actively, and - the point of C1 - gives its reservation back. */
     private void abandonCleanup(InAppStreamSession session, String reason, String why) {
+        releaseCleanupSlot(session.streamId());
         abandonedCleanups.incrementAndGet();
         meters.counter("notify.inapp.cleanup_abandoned").increment();
         log.warn("SSE cleanup for stream {} abandoned after {} ({}); the emitter will be completed by the async "
                         + "timeout and the Redis member will lapse on its lease",
                 session.streamId(), why, reason);
-        releaseCleanupSlot(session.streamId());
     }
 
     /** Idempotent per stream: only the thread that removes the marker returns the permit. */

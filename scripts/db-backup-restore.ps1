@@ -24,7 +24,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if ($VerifyDb.Trim.ToLower -eq $DbName.Trim.ToLower) {
+if ($VerifyDb.Trim().ToLower() -eq $DbName.Trim().ToLower()) {
  Write-Host "FATAL: Verification database name ('$VerifyDb') cannot match target database name ('$DbName'). Aborting to prevent data loss." -ForegroundColor Red
  exit 1
 }
@@ -123,13 +123,13 @@ ORDER BY relname;
  $origMap = @{}
  foreach ($line in ($originalCounts -split "`n" | Where-Object { $_ -match '\|' })) {
  $parts = $line -split '\|'
- $origMap[$parts[0].Trim] = $parts[1].Trim
+ $origMap[$parts[0].Trim()] = $parts[1].Trim()
  }
 
  $verifyMap = @{}
  foreach ($line in ($verifyCounts -split "`n" | Where-Object { $_ -match '\|' })) {
  $parts = $line -split '\|'
- $verifyMap[$parts[0].Trim] = $parts[1].Trim
+ $verifyMap[$parts[0].Trim()] = $parts[1].Trim()
  }
 
  foreach ($table in $origMap.Keys) {
@@ -163,11 +163,11 @@ try {
  $origFlyway = Invoke-Psql -Query $flywayQuery -Database $DbName
  $verifyFlyway = Invoke-Psql -Query $flywayQuery -Database $VerifyDb
 
- $versionCount = ($origFlyway -split "`n" | Where-Object { $_.Trim -ne "" }).Count
+ $versionCount = ($origFlyway -split "`n" | Where-Object { $_.Trim() -ne "" }).Count
  if ($versionCount -eq 0) {
  Write-Host " -> Flyway check FAILED: No migrations found in flyway_schema_history" -ForegroundColor Red
  $allPassed = $false
- } elseif ($origFlyway.Trim -eq $verifyFlyway.Trim) {
+ } elseif ($origFlyway.Trim() -eq $verifyFlyway.Trim()) {
  Write-Host " -> Flyway history matches ($versionCount migrations)" -ForegroundColor Green
  } else {
  Write-Host " -> Flyway schema history MISMATCH" -ForegroundColor Red

@@ -22,7 +22,7 @@
  .\scripts\send-batch-demo.ps1 -CountPerChannel 5
 #>
 
-[CmdletBinding]
+[CmdletBinding()]
 param(
  [int]$CountPerChannel = 3,
  [string]$EmailRecipient = 'vivekkanugula@gmail.com',
@@ -47,13 +47,14 @@ $loginRes = Invoke-RestMethod -Uri "$BaseUrl/auth/login" -Method Post -ContentTy
 } | ConvertTo-Json)
 
 $token = $loginRes.accessToken
-Write-Host " Authenticated successfully! (Tenant ID: $($loginRes.user.tenantId))`n" -ForegroundColor Green
+$me = Invoke-RestMethod -Uri "$BaseUrl/auth/me" -Headers @{ Authorization = "Bearer $token" }
+Write-Host " Authenticated successfully! (Tenant ID: $($me.tenantId))`n" -ForegroundColor Green
 
 # 2. Dispatch batch across all channels
 Write-Host "[2/3] Dispatching batch ($CountPerChannel per channel, total $($CountPerChannel * 3))..." -ForegroundColor Yellow
 
 $channels = @("IN_APP", "WEBHOOK", "EMAIL")
-$dispatched = [System.Collections.Generic.List[PSObject]]::new
+$dispatched = [System.Collections.Generic.List[PSObject]]::new()
 $timestamp = [DateTime]::UtcNow.ToString("HH:mm:ss")
 
 for ($i = 1; $i -le $CountPerChannel; $i++) {

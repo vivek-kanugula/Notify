@@ -18,7 +18,8 @@ $headers = @{
   "Content-Type" = "application/json"
 }
 
-Write-Host "Authenticated! Tenant ID: $($login.user.tenantId)" -ForegroundColor Green
+$me = Invoke-RestMethod -Uri "$BaseUrl/auth/me" -Headers $headers
+Write-Host "Authenticated! Tenant ID: $($me.tenantId)" -ForegroundColor Green
 
 # 1. Templates
 $templates = @(

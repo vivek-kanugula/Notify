@@ -16,7 +16,7 @@
  .\scripts\run-throughput-showcase.ps1 -TotalRequests 60 -Concurrency 6
 #>
 
-[CmdletBinding]
+[CmdletBinding()]
 param(
  [int]$TotalRequests = 50,
  [int]$Concurrency = 5,
@@ -43,17 +43,17 @@ $token = $login.accessToken
 $reqsPerJob = [Math]::Ceiling($TotalRequests / $Concurrency)
 Write-Host "[2/3] Dispatching $TotalRequests requests across $Concurrency parallel workers (~$reqsPerJob reqs/worker)..." -ForegroundColor Yellow
 
-$overallWatch = [System.Diagnostics.Stopwatch]::StartNew
+$overallWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $jobs = 1..$Concurrency | ForEach-Object {
  Start-Job -ScriptBlock {
  param($tok, $count, $url, $workerId)
- $latencies = [System.Collections.Generic.List[long]]::new
+ $latencies = [System.Collections.Generic.List[long]]::new()
  $success = 0
  $failed = 0
 
  for ($i = 1; $i -le $count; $i++) {
- $key = "load-$workerId-$i-" + [Guid]::NewGuid.ToString.Substring(0,8)
+ $key = "load-$workerId-$i-" + [Guid]::NewGuid().ToString().Substring(0,8)
  $payload = @{
  channel = "IN_APP"
  recipient = "demo-user-1"
@@ -61,7 +61,7 @@ $jobs = 1..$Concurrency | ForEach-Object {
  body = "Load test notification payload"
  } | ConvertTo-Json
 
- $sw = [System.Diagnostics.Stopwatch]::StartNew
+ $sw = [System.Diagnostics.Stopwatch]::StartNew()
  try {
  $r = Invoke-WebRequest -Uri "$url/api/v1/notifications" `
  -Method Post `
@@ -69,7 +69,7 @@ $jobs = 1..$Concurrency | ForEach-Object {
  -ContentType "application/json" `
  -Body $payload `
  -UseBasicParsing
- $sw.Stop
+ $sw.Stop()
  if ($r.StatusCode -eq 202) {
  $success++
  $latencies.Add($sw.ElapsedMilliseconds)
@@ -77,7 +77,7 @@ $jobs = 1..$Concurrency | ForEach-Object {
  $failed++
  }
  } catch {
- $sw.Stop
+ $sw.Stop()
  $failed++
  }
  }
@@ -93,12 +93,12 @@ $jobs = 1..$Concurrency | ForEach-Object {
 
 $results = $jobs | Wait-Job | Receive-Job
 $jobs | Remove-Job
-$overallWatch.Stop
+$overallWatch.Stop()
 
 # 3. Aggregation & Statistics
 Write-Host "`n[3/3] Calculating Performance Metrics..." -ForegroundColor Yellow
 
-$allLatencies = [System.Collections.Generic.List[long]]::new
+$allLatencies = [System.Collections.Generic.List[long]]::new()
 $totalSuccess = 0
 $totalFailed = 0
 

@@ -20,7 +20,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * API key authentication filter.
@@ -40,9 +42,13 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(ApiKeyAuthenticationFilter.class);
 
+    private static final long LAST_USED_THROTTLE_SECONDS = 60L;
+    private static final int MAX_TRACKED_LAST_USED_KEYS = 10_000;
+
     private final ApiKeyStatusCacheService cacheService;
     private final ApiKeyService apiKeyService;
     private final Clock clock;
+    private final ConcurrentHashMap<UUID, Instant> lastUsedRecordedAt = new ConcurrentHashMap<>();
 
     public ApiKeyAuthenticationFilter(ApiKeyStatusCacheService cacheService,
                                       ApiKeyService apiKeyService,
@@ -123,17 +129,38 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                     new UsernamePasswordAuthenticationToken(principalInfo, null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
 
-            // Throttled last-used tracking
-            try {
-                apiKeyService.recordLastUsed(key.id(), getClientIp(request));
-            } catch (Exception e) {
-                log.warn("Failed to record last used for API key id={}: {}", key.id(), e.getMessage());
-            }
+            // Throttled last-used tracking (in-process 60s gate avoids borrowing a DB connection per request)
+            recordLastUsedThrottled(key.id(), request);
 
             filterChain.doFilter(request, response);
         } finally {
             // Always guarantee TenantContext is cleaned up
             TenantContext.clear();
+        }
+    }
+
+    private void recordLastUsedThrottled(UUID keyId, HttpServletRequest request) {
+        Instant now = clock.instant();
+        Instant threshold = now.minusSeconds(LAST_USED_THROTTLE_SECONDS);
+        if (lastUsedRecordedAt.size() > MAX_TRACKED_LAST_USED_KEYS) {
+            lastUsedRecordedAt.clear();
+        }
+        boolean[] shouldRecord = {false};
+        lastUsedRecordedAt.compute(keyId, (id, prev) -> {
+            if (prev == null || prev.isBefore(threshold)) {
+                shouldRecord[0] = true;
+                return now;
+            }
+            return prev;
+        });
+        if (!shouldRecord[0]) {
+            return;
+        }
+        try {
+            apiKeyService.recordLastUsed(keyId, getClientIp(request));
+        } catch (Exception e) {
+            lastUsedRecordedAt.remove(keyId, now);
+            log.warn("Failed to record last used for API key id={}: {}", keyId, e.getMessage());
         }
     }
 

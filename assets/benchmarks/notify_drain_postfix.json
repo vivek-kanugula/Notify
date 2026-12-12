@@ -1,0 +1,29 @@
+[
+  {
+    "vus": 30,
+    "accepted_202": 2818,
+    "drained": true,
+    "delivered_total": 2818,
+    "post_run_drain_s": 36.47,
+    "total_e2e_s": 68.64,
+    "eff_delivery_msg_per_s": 41.05
+  },
+  {
+    "vus": 120,
+    "accepted_202": 6178,
+    "drained": true,
+    "delivered_total": 8996,
+    "post_run_drain_s": 71.82,
+    "total_e2e_s": 104.36,
+    "eff_delivery_msg_per_s": 59.2
+  },
+  {
+    "vus": 200,
+    "accepted_202": 7420,
+    "drained": true,
+    "delivered_total": 16416,
+    "post_run_drain_s": 82.01,
+    "total_e2e_s": 114.91,
+    "eff_delivery_msg_per_s": 64.57
+  }
+]

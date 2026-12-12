@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -26,6 +27,17 @@ public class RateLimitService {
     private static final Logger log = LoggerFactory.getLogger(RateLimitService.class);
     private static final String RL_PREFIX = "rl:";
     private static final String RL_IP_PREFIX = "rl:ip:";
+    private static final ThreadLocal<Map.Entry<UUID, Integer>> TENANT_RATE_LIMIT_HINT = new ThreadLocal<>();
+
+    public static void bindTenantRateLimit(UUID tenantId, int rateLimitPerMinute) {
+        if (tenantId != null) {
+            TENANT_RATE_LIMIT_HINT.set(Map.entry(tenantId, rateLimitPerMinute));
+        }
+    }
+
+    public static void clearTenantRateLimit() {
+        TENANT_RATE_LIMIT_HINT.remove();
+    }
 
     private final TenantRepository tenantRepository;
     private final StringRedisTemplate redisTemplate;
@@ -161,6 +173,10 @@ public class RateLimitService {
     }
 
     private int getTenantRateLimit(UUID tenantId) {
+        Map.Entry<UUID, Integer> hint = TENANT_RATE_LIMIT_HINT.get();
+        if (hint != null && hint.getKey().equals(tenantId)) {
+            return hint.getValue();
+        }
         return tenantRepository.findById(tenantId)
                 .map(TenantEntity::getRateLimitPerMinute)
                 .orElse(100);

@@ -14,7 +14,7 @@
  .\scripts\test-idempotency-race.ps1 -ConcurrentCalls 10
 #>
 
-[CmdletBinding]
+[CmdletBinding()]
 param(
  [int]$ConcurrentCalls = 8,
  [string]$BaseUrl = 'http://localhost:8080',
@@ -37,14 +37,14 @@ $login = Invoke-RestMethod -Uri "$BaseUrl/auth/login" -Method Post -ContentType 
 $token = $login.accessToken
 
 # 2. Race Key
-$sharedKey = "race-showcase-" + [Guid]::NewGuid.ToString
+$sharedKey = "race-showcase-" + [Guid]::NewGuid().ToString()
 Write-Host "[2/3] Firing $ConcurrentCalls concurrent requests with identical key:" -ForegroundColor Yellow
 Write-Host " Idempotency-Key: $sharedKey`n" -ForegroundColor Gray
 
 $jobs = 1..$ConcurrentCalls | ForEach-Object {
  Start-Job -ScriptBlock {
  param($tok, $k, $url, $workerIdx)
- $sw = [System.Diagnostics.Stopwatch]::StartNew
+ $sw = [System.Diagnostics.Stopwatch]::StartNew()
  try {
  $resp = Invoke-WebRequest -Uri "$url/api/v1/notifications" `
  -Method Post `
@@ -52,7 +52,7 @@ $jobs = 1..$ConcurrentCalls | ForEach-Object {
  -ContentType "application/json" `
  -Body '{"channel":"IN_APP","recipient":"demo-user-1","subject":"Race Demo","body":"Checking zero duplication"}' `
  -UseBasicParsing
- $sw.Stop
+ $sw.Stop()
 
  $parsed = $resp.Content | ConvertFrom-Json
  [PSCustomObject]@{
@@ -64,7 +64,7 @@ $jobs = 1..$ConcurrentCalls | ForEach-Object {
  DurationMs = $sw.ElapsedMilliseconds
  }
  } catch {
- $sw.Stop
+ $sw.Stop()
  [PSCustomObject]@{
  Caller = "Thread #$workerIdx"
  HTTP_Status = "ERR"

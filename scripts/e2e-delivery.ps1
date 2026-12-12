@@ -29,7 +29,7 @@
 .EXAMPLE
  scripts\e2e-delivery.ps1 -Suite All -JarPath D:\build\notify-backend.jar
 #>
-[CmdletBinding]
+[CmdletBinding()]
 param(
  [ValidateSet('Delivery', 'Ui', 'All')][string]$Suite = 'Delivery',
  [string]$JarPath = '',
@@ -64,8 +64,8 @@ if ($dockerCmd) { $docker = $dockerCmd.Source }
 
 $script:runId = $null
 $script:state = $null
-$script:secrets = @
-$script:allocatedPorts = @
+$script:secrets = @()
+$script:allocatedPorts = @()
 $script:exitCode = 0
 $script:playwrightExit = 1
 $script:backendProc = $null
@@ -105,11 +105,11 @@ function Invoke-Tool {
  $out = $p.StandardOutput.ReadToEndAsync
  $err = $p.StandardError.ReadToEndAsync
  if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
- try { $p.Kill } catch { }
+ try { $p.Kill() } catch { }
  return [pscustomobject]@{ ExitCode = 124; Out = ''; Err = 'timed out' }
  }
- $p.WaitForExit
- return [pscustomobject]@{ ExitCode = $p.ExitCode; Out = $out.Result.Trim; Err = $err.Result.Trim }
+ $p.WaitForExit()
+ return [pscustomobject]@{ ExitCode = $p.ExitCode; Out = $out.Result.Trim(); Err = $err.Result.Trim() }
 }
 
 function Invoke-Docker([string]$Arguments, [hashtable]$Env = @{}, [int]$TimeoutSeconds = 120) {
@@ -131,7 +131,7 @@ function Test-PortInUse([int]$Port) {
  if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { return $true }
  try {
  $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
- $l.Start; $l.Stop
+ $l.Start(); $l.Stop()
  return $false
  } catch { return $true }
 }
@@ -139,7 +139,7 @@ function Test-PortInUse([int]$Port) {
 function Get-FreePort {
  for ($i = 0; $i -lt 50; $i++) {
  $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
- $l.Start; $port = $l.LocalEndpoint.Port; $l.Stop
+ $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
  if ($reservedPorts -notcontains $port -and $script:allocatedPorts -notcontains $port -and -not (Test-PortInUse $port)) {
  $script:allocatedPorts += $port
  return $port
@@ -149,16 +149,16 @@ function Get-FreePort {
 }
 
 function New-Secret {
- $bytes = New-Object byte 18
- [System.Security.Cryptography.RandomNumberGenerator]::Create.GetBytes($bytes)
+ $bytes = New-Object byte[] 18
+ [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
  return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
 }
 
 # AES-256 key for the webhook signing secrets of this run only . It is generated per run, never stored, and
 # never printed: the run's database is removed with the run.
 function New-WebhookKey {
- $bytes = New-Object byte 32
- [System.Security.Cryptography.RandomNumberGenerator]::Create.GetBytes($bytes)
+ $bytes = New-Object byte[] 32
+ [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
  $key = [Convert]::ToBase64String($bytes)
  $script:secrets += $key
  return $key
@@ -184,7 +184,7 @@ function New-RunContainer([string]$Role, [string]$RunArgs, [hashtable]$Env = @{}
  $args = @('run', '-d', '--name', $name, '--label', "notify.e2e.run=$($script:runId)", '--label', "notify.e2e.owner=$ownerLabel") + $RunArgs
  $r = Invoke-Docker $args $Env
  if ($r.ExitCode -ne 0) { Stop-Run 2 ("docker run failed for $Role : " + (Mask $r.Err)) }
- $id = ($r.Out -split "`n")[-1].Trim
+ $id = ($r.Out -split "`n")[-1].Trim()
  $script:state.containers += [pscustomobject]@{ role = $Role; name = $name; id = $id }
  Save-State
  return $id
@@ -267,18 +267,18 @@ function Start-Backend([string]$Jar, [string]$DbPassword, [bool]$WorkerEnabled, 
  SPRING_DATA_REDIS_HOST = '127.0.0.1'
  SPRING_DATA_REDIS_PORT = "$($ports.redis)"
  SPRING_KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:$($ports.kafka)"
- NOTIFY_WORKER_EMAIL_ENABLED = "$WorkerEnabled".ToLowerInvariant
+ NOTIFY_WORKER_EMAIL_ENABLED = "$WorkerEnabled".ToLowerInvariant()
  NOTIFY_EMAIL_PROVIDER = 'fake'
  NOTIFY_RESEND_API_KEY = ''
  # the webhook worker runs in the Delivery suite only, and its only destination is this run's own
  # backend, on loopback. The demo URL is what makes that endpoint is_demo, which is the only reason plain http
  # to a loopback address is allowed . Nothing outside this machine is contacted.
- NOTIFY_WORKER_WEBHOOK_ENABLED = "$WorkerEnabled".ToLowerInvariant
+ NOTIFY_WORKER_WEBHOOK_ENABLED = "$WorkerEnabled".ToLowerInvariant()
  NOTIFY_WEBHOOK_SECRET_KEY = (New-WebhookKey)
  # the in-app worker runs in the Delivery suite too. It needs no key and no external destination -
  # an in-app delivery is a row in this run's own disposable PostgreSQL plus a Redis hint on this run's own
  # disposable Redis.
- NOTIFY_WORKER_INAPP_ENABLED = "$WorkerEnabled".ToLowerInvariant
+ NOTIFY_WORKER_INAPP_ENABLED = "$WorkerEnabled".ToLowerInvariant()
  NOTIFY_OUTBOX_RELAY_ENABLED = if ($WorkerEnabled) { 'true' } else { 'false' }
  NOTIFY_RECONCILER_ENABLED = if ($WorkerEnabled) { 'true' } else { 'false' }
  }
@@ -309,7 +309,7 @@ function Start-Backend([string]$Jar, [string]$DbPassword, [bool]$WorkerEnabled, 
  $r = Invoke-WebRequest -Uri "$base/actuator/health/readiness" -UseBasicParsing -TimeoutSec 3
  $lastProbe = "HTTP $($r.StatusCode)"
  # The actuator media type (application/vnd.spring-boot.actuator.*+json) reaches Windows PowerShell 5.1 as bytes.
- $body = if ($r.Content -is [byte]) { [System.Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }
+ $body = if ($r.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }
  $ready = (($r.StatusCode -eq 200) -and ($body -match '"status"\s*:\s*"UP"'))
  } catch { $lastProbe = "probe error: $($_.Exception.Message)" }
  if (-not $ready -and $proc.HasExited -and -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) {
@@ -348,7 +348,7 @@ function Stop-RecordedBackend($backend) {
 
 # Removes only the containers recorded for this run and still labelled with this run id; returns the failures.
 function Remove-RecordedContainers($containers, [string]$RunId) {
- $failures = @
+ $failures = @()
  foreach ($c in @($containers)) {
  if (-not (Test-ContainerOwnedByRun $c.id $RunId)) {
  $gone = Invoke-Docker @('ps', '-a', '--filter', "id=$($c.id)", '--format', '{{.ID}}')
@@ -362,11 +362,11 @@ function Remove-RecordedContainers($containers, [string]$RunId) {
 }
 
 function Remove-RunResources {
- $failures = @
+ $failures = @()
  if ($script:state) {
  try { Stop-RecordedBackend $script:state.backend } catch { $failures += "backend stop failed: $($_.Exception.Message)" }
  $failures += @(Remove-RecordedContainers $script:state.containers $script:runId)
- $script:state.containers = @
+ $script:state.containers = @()
  $script:state.backend = $null
  Save-State
  }
@@ -406,10 +406,10 @@ function Invoke-Playwright([string]$Name, [hashtable]$EnvVars, [string]$Playwrig
 function Invoke-Suite([string]$Name) {
  $workerEnabled = ($Name -eq 'Delivery') -or ($Name -eq 'Ui' -and $UiWorkers)
  $script:runId = ('e2e' + (New-Secret).Substring(0, 8))
- $baseDir = if ($WorkDir) { $WorkDir } else { Join-Path ([System.IO.Path]::GetTempPath) 'notify-e2e' }
+ $baseDir = if ($WorkDir) { $WorkDir } else { Join-Path ([System.IO.Path]::GetTempPath()) 'notify-e2e' }
  $runDir = Join-Path $baseDir $script:runId
  New-Item -ItemType Directory -Path $runDir -Force | Out-Null
- $script:state = [ordered]@{ runId = $script:runId; suite = $Name; workDir = $runDir; startedAt = (Get-Date).ToString('o'); containers = @; backend = $null; ports = @{} }
+ $script:state = [ordered]@{ runId = $script:runId; suite = $Name; workDir = $runDir; startedAt = (Get-Date).ToString('o'); containers = @(); backend = $null; ports = @{} }
  Save-State
  Write-Host "== Suite $Name | run id $($script:runId) | work dir $runDir =="
 
@@ -425,7 +425,7 @@ function Invoke-Suite([string]$Name) {
  if ($Name -eq 'Delivery') {
  $suiteCode = Invoke-Playwright 'Delivery' @{ NOTIFY_E2E_ISOLATED = '1'; NOTIFY_E2E_BASE_URL = $base; NO_COLOR = '' } @('-c', 'playwright.delivery.config.ts')
  } else {
- $uiArgs = if ($UiGrep) { @('--grep', $UiGrep) } else { @ }
+ $uiArgs = if ($UiGrep) { @('--grep', $UiGrep) } else { @() }
  $playwrightEnv = @{ NOTIFY_E2E_BACKEND_URL = $base; NOTIFY_E2E_UI_PORT = "$uiPort"; NO_COLOR = '' }
  $suiteCode = Invoke-Playwright 'Ui' $playwrightEnv $uiArgs
  }
@@ -459,12 +459,12 @@ try {
  if ($CleanupRunId) {
  $id = $CleanupRunId
  if ($id -notmatch '^e2e[0-9a-f]{8}$') { Stop-Run 3 'Not a run id created by this script.' }
- $baseDir = if ($WorkDir) { $WorkDir } else { Join-Path ([System.IO.Path]::GetTempPath) 'notify-e2e' }
+ $baseDir = if ($WorkDir) { $WorkDir } else { Join-Path ([System.IO.Path]::GetTempPath()) 'notify-e2e' }
  $stateFile = Join-Path (Join-Path $baseDir $id) 'run.json'
  $found = Invoke-Docker @('ps', '-a', '--filter', "label=notify.e2e.run=$id", '--filter', "label=notify.e2e.owner=$ownerLabel", '--format', '{{.ID}}|{{.Names}}')
- $containers = @
+ $containers = @()
  foreach ($line in ($found.Out -split "`n")) {
- if ($line.Trim) { $parts = $line.Trim.Split('|'); $containers += [pscustomobject]@{ id = $parts[0]; name = $parts[1] } }
+ if ($line.Trim()) { $parts = $line.Trim().Split('|'); $containers += [pscustomobject]@{ id = $parts[0]; name = $parts[1] } }
  }
  $backend = $null
  if (Test-Path $stateFile) {

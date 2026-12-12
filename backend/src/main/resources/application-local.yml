@@ -2,17 +2,22 @@ spring:
   config:
     activate:
       on-profile: local
+  datasource:
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAX_POOL_SIZE:30}
+      minimum-idle: ${SPRING_DATASOURCE_HIKARI_MIN_IDLE:10}
 
 # / sample every trace locally for debugging (production stays at 10%).
 management:
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${NOTIFY_TRACE_SAMPLING:1.0}
 
 notify:
   outbox:
     # High-throughput local polling (100ms vs 500ms default) for near-instant relay to Kafka
     relay-interval-ms: 100
+    batch-size: ${NOTIFY_OUTBOX_BATCH_SIZE:50}
   demo:
     public: true
     tenant-slugs: acme,globex

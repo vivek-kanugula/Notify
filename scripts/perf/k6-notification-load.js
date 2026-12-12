@@ -7,7 +7,7 @@
 // Usage:
 // k6 run -e BASE_URL=http://localhost:8080 -e API_KEY=<notify api key> scripts/perf/k6-notification-load.js
 //
-// Auth: an API key with the notifications:write scope is expected in X-API-Key. Nothing is written to
+// Auth: an API key with the notifications:send scope is expected in X-API-Key. Nothing is written to
 // disk by this script and no recipient data leaves the local environment.
 
 import http from 'k6/http';
@@ -39,12 +39,12 @@ export const options = {
 
 export function setup() {
  if (!API_KEY) {
- throw new Error('API_KEY is required: provide an API key with the notifications:write scope');
+ throw new Error('API_KEY is required: provide an API key with the notifications:send scope');
  }
  return { startedAt: new Date().toISOString() };
 }
 
-export default function {
+export default function () {
  const payload = JSON.stringify({
  channel: 'EMAIL',
  recipient: `load-${__VU}-${__ITER}@example.com`,

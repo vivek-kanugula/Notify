@@ -52,6 +52,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 @Service
@@ -60,6 +61,12 @@ public class NotificationService {
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:\\.[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)*\\.[A-Za-z]{2,}$");
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final long OWNER_REPLY_TO_CACHE_TTL_SECONDS = 60L;
+    private static final int MAX_OWNER_REPLY_TO_CACHE_ENTRIES = 10_000;
+
+    private record CachedOwnerReplyTo(String email, Instant expiresAt) {}
+
+    private final ConcurrentHashMap<UUID, CachedOwnerReplyTo> ownerReplyToCache = new ConcurrentHashMap<>();
 
     private final NotificationRepository notificationRepository;
     private final NotificationStatusHistoryRepository statusHistoryRepository;
@@ -189,7 +196,7 @@ public class NotificationService {
             String idempotencyKeyHeader
     ) {
         // 1. Authoritative tenant status check
-        checkTenantAccess(tenantId, true);
+        TenantEntity tenant = checkTenantAccess(tenantId, true);
 
         // 2. Resolve Idempotency Key (header wins over body)
         String idempotencyKey = null;
@@ -230,48 +237,55 @@ public class NotificationService {
             }
         }
 
-        // 6. Rate-Limit Deduction (for NEW requests)
-        RateLimitResult rateLimitResult = null;
+        // 6. Rate-Limit Deduction (for NEW requests) — reuse loaded tenant limit to avoid duplicate DB lookup
+        RateLimitService.bindTenantRateLimit(tenantId, tenant.getRateLimitPerMinute());
         try {
-            rateLimitResult = rateLimitService.consumeToken(tenantId);
-        } catch (RateLimitException rle) {
-            if (idempotencyKey != null && lockToken != null) {
-                idempotencyService.evictInFlightLock(tenantId, idempotencyKey, lockToken);
-            }
-            throw rle;
-        }
-
-        try {
-            // 7. Request Validation & Content Snapshot Rendering
-            validateRequest(request);
-
-            ResolvedTemplateSnapshot snapshot = null;
-            String renderedSubject = request.subject();
-            String renderedBody = request.body();
-
-            if (request.templateId() != null) {
-                snapshot = templateService.resolveAndRender(
-                        tenantId, request.templateId(), request.templateVersion(), request.templateVariables()
-                );
-                renderedSubject = snapshot.renderedSubject();
-                renderedBody = snapshot.renderedBody();
+            RateLimitResult rateLimitResult = null;
+            try {
+                rateLimitResult = rateLimitService.consumeToken(tenantId);
+            } catch (RateLimitException rle) {
+                if (idempotencyKey != null && lockToken != null) {
+                    idempotencyService.evictInFlightLock(tenantId, idempotencyKey, lockToken);
+                }
+                throw rle;
             }
 
-            // 8. Atomic Database Persistence
-            return persistNotification(tenantId, request, idempotencyKey, incomingHash, snapshot, renderedSubject, renderedBody, rateLimitResult, lockToken);
-        } catch (Throwable t) {
-            // Rollback or validation/rendering failure: evict in-flight lock with matching token
-            if (idempotencyKey != null && lockToken != null) {
-                idempotencyService.evictInFlightLock(tenantId, idempotencyKey, lockToken);
+            try {
+                // 7. Request Validation & Content Snapshot Rendering
+                validateRequest(request);
+
+                ResolvedTemplateSnapshot snapshot = null;
+                String renderedSubject = request.subject();
+                String renderedBody = request.body();
+
+                if (request.templateId() != null) {
+                    snapshot = templateService.resolveAndRender(
+                            tenantId, request.templateId(), request.templateVersion(), request.templateVariables()
+                    );
+                    renderedSubject = snapshot.renderedSubject();
+                    renderedBody = snapshot.renderedBody();
+                }
+
+                String resolvedEmailReplyTo = resolveEmailReplyTo(tenantId, request);
+
+                // 8. Atomic Database Persistence
+                return persistNotification(tenantId, request, idempotencyKey, incomingHash, snapshot, renderedSubject, renderedBody, resolvedEmailReplyTo, rateLimitResult, lockToken);
+            } catch (Throwable t) {
+                // Rollback or validation/rendering failure: evict in-flight lock with matching token
+                if (idempotencyKey != null && lockToken != null) {
+                    idempotencyService.evictInFlightLock(tenantId, idempotencyKey, lockToken);
+                }
+                if (t instanceof DataIntegrityViolationException ex
+                        && idempotencyKey != null && containsIdempotencyConstraint(ex)) {
+                    return handleConcurrentConflict(tenantId, idempotencyKey, incomingHash, rateLimitResult);
+                }
+                if (t instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new RuntimeException(t);
             }
-            if (t instanceof DataIntegrityViolationException ex
-                    && idempotencyKey != null && containsIdempotencyConstraint(ex)) {
-                return handleConcurrentConflict(tenantId, idempotencyKey, incomingHash, rateLimitResult);
-            }
-            if (t instanceof RuntimeException re) {
-                throw re;
-            }
-            throw new RuntimeException(t);
+        } finally {
+            RateLimitService.clearTenantRateLimit();
         }
     }
 
@@ -283,6 +297,32 @@ public class NotificationService {
             ResolvedTemplateSnapshot snapshot,
             String renderedSubject,
             String renderedBody,
+            RateLimitResult rateLimitResult,
+            String lockToken
+    ) {
+        return persistNotification(
+                tenantId,
+                request,
+                idempotencyKey,
+                incomingHash,
+                snapshot,
+                renderedSubject,
+                renderedBody,
+                resolveEmailReplyTo(tenantId, request),
+                rateLimitResult,
+                lockToken
+        );
+    }
+
+    protected AcceptanceResult persistNotification(
+            UUID tenantId,
+            CreateNotificationRequest request,
+            String idempotencyKey,
+            String incomingHash,
+            ResolvedTemplateSnapshot snapshot,
+            String renderedSubject,
+            String renderedBody,
+            String resolvedEmailReplyTo,
             RateLimitResult rateLimitResult,
             String lockToken
     ) {
@@ -308,17 +348,8 @@ public class NotificationService {
             Map<String, Object> metaMap = request.metadata() != null
                     ? new java.util.LinkedHashMap<>(request.metadata())
                     : new java.util.LinkedHashMap<>();
-            if (request.channel() == Channel.EMAIL) {
-                if (request.replyTo() != null && !request.replyTo().isBlank()) {
-                    metaMap.put("replyTo", request.replyTo().trim());
-                } else if (tenantUserRepository != null) {
-                    try {
-                        tenantUserRepository.findFirstByTenantIdAndRole(tenantId, com.notify.common.model.Role.TENANT_OWNER)
-                                .ifPresent(owner -> metaMap.put("replyTo", owner.getEmail()));
-                    } catch (Exception e) {
-                        log.debug("Tenant owner lookup for reply-to skipped: {}", e.getMessage());
-                    }
-                }
+            if (request.channel() == Channel.EMAIL && resolvedEmailReplyTo != null) {
+                metaMap.put("replyTo", resolvedEmailReplyTo);
             }
             notification.setMetadata(toJson(metaMap));
             notification.setTraceContext(traceContext);
@@ -567,7 +598,7 @@ public class NotificationService {
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
 
-    private void checkTenantAccess(UUID tenantId, boolean isWrite) {
+    private TenantEntity checkTenantAccess(UUID tenantId, boolean isWrite) {
         TenantEntity tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotifyException(ErrorCode.NOT_FOUND, "Tenant not found: " + tenantId));
 
@@ -577,6 +608,41 @@ public class NotificationService {
 
         if (isWrite && tenant.getStatus() == TenantStatus.SUSPENDED) {
             throw new NotifyException(ErrorCode.TENANT_SUSPENDED, "Tenant account is suspended");
+        }
+        return tenant;
+    }
+
+    private String resolveEmailReplyTo(UUID tenantId, CreateNotificationRequest request) {
+        if (request.channel() != Channel.EMAIL) {
+            return null;
+        }
+        if (request.replyTo() != null && !request.replyTo().isBlank()) {
+            return request.replyTo().trim();
+        }
+        if (tenantUserRepository == null) {
+            return null;
+        }
+        Instant now = Instant.now(clock);
+        CachedOwnerReplyTo cached = ownerReplyToCache.get(tenantId);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.email();
+        }
+        try {
+            String ownerEmail = tenantUserRepository
+                    .findFirstByTenantIdAndRole(tenantId, com.notify.common.model.Role.TENANT_OWNER)
+                    .map(owner -> owner.getEmail())
+                    .orElse(null);
+            if (ownerReplyToCache.size() > MAX_OWNER_REPLY_TO_CACHE_ENTRIES) {
+                ownerReplyToCache.clear();
+            }
+            ownerReplyToCache.put(
+                    tenantId,
+                    new CachedOwnerReplyTo(ownerEmail, now.plusSeconds(OWNER_REPLY_TO_CACHE_TTL_SECONDS))
+            );
+            return ownerEmail;
+        } catch (Exception e) {
+            log.debug("Tenant owner lookup for reply-to skipped: {}", e.getMessage());
+            return null;
         }
     }
 

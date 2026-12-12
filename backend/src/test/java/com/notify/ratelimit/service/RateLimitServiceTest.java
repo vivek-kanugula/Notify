@@ -29,6 +29,8 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -179,5 +181,31 @@ class RateLimitServiceTest {
                 .isInstanceOf(RateLimitException.class);
 
         verify(mockMetrics).incrementThrottled("IP", null);
+    }
+
+    @Test
+    @DisplayName("bindTenantRateLimit avoids duplicate TenantRepository lookup while active")
+    void bindTenantRateLimit_skipsRepositoryLookupUntilCleared() {
+        UUID tenantId = UUID.randomUUID();
+        TenantEntity tenant = new TenantEntity("Acme", "acme");
+        tenant.setRateLimitPerMinute(120);
+        when(tenantRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+        when(redisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(List.of(1L, 350L, 349L, 1L, 0L));
+
+        RateLimitService.bindTenantRateLimit(tenantId, 350);
+        try {
+            RateLimitResult result = rateLimitService.consumeToken(tenantId);
+            assertThat(result.limit()).isEqualTo(350);
+        } finally {
+            RateLimitService.clearTenantRateLimit();
+        }
+        verify(tenantRepository, never()).findById(tenantId);
+
+        when(redisTemplate.execute(any(DefaultRedisScript.class), anyList(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(List.of(1L, 120L, 119L, 1L, 0L));
+        RateLimitResult afterClear = rateLimitService.consumeToken(tenantId);
+        assertThat(afterClear.limit()).isEqualTo(120);
+        verify(tenantRepository, times(1)).findById(tenantId);
     }
 }
