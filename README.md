@@ -40,15 +40,21 @@
 
 ## What Is Notify?
 
+<div align="justify">
+
 **Notify** is a multi-tenant Notification-as-a-Service (NaaS) platform built with **Java 25**, **Spring Boot 4**, **Apache Kafka**, **PostgreSQL**, **Redis**, and **React 19**. It acts as a centralized messaging backbone for applications that need reliable, auditable multi-channel delivery without embedding gateway logic inside every microservice:
 
 - **Three Delivery Channels:** Dispatches transactional **Emails** (via Resend API or deterministic Fake provider), **HMAC-SHA256 Signed Webhooks** (with SSRF DNS pinning), and real-time **In-App Notifications** pushed over **Server-Sent Events (SSE)**.
 - **Multi-Role Web Console:** Includes a **Public Live Demo Sandbox** for instant testing, a **Tenant Developer Portal** for managing templates, scoped `ntf_` API keys, webhook secrets, and delivery timelines, and an **Admin Operations Console** for tenant governance and Dead Letter Queue (DLQ) replay.
 - **Full Observability Suite:** Pre-wired OpenTelemetry instrumentation shipping metrics, structured ECS logs, and distributed traces to **Prometheus**, **Grafana**, **Loki**, and **Tempo**.
 
+</div>
+
 ---
 
 ## Why Notify?
+
+<div align="justify">
 
 Sending notifications synchronously inside application request handlers creates tight coupling and cascading failures whenever downstream SMTP APIs slow down or tenant webhooks time out. Notify solves four core reliability problems:
 
@@ -57,9 +63,13 @@ Sending notifications synchronously inside application request handlers creates 
 3. **Noisy-Neighbor & Retry Isolation:** Atomic Redis Lua token buckets prevent one tenant burst from starving others, while per-host Resilience4j circuit breakers and bulkheads isolate unhealthy webhook receivers.
 4. **Complete Lifecycle Visibility:** Every state transition, attempt latency, provider response snippet, and dead-letter quarantine entry is persisted and queryable for debugging and replay.
 
+</div>
+
 ---
 
 ## End-to-End Application Flow
+
+<div align="justify">
 
 From initial setup through live delivery and monitoring, requests flow through six stages:
 
@@ -69,6 +79,8 @@ From initial setup through live delivery and monitoring, requests flow through s
 4. **Crash-Safe Outbox Relay:** `OutboxRelayService` polls pending `outbox_events` batches using `FOR UPDATE SKIP LOCKED`, publishes `DispatchEnvelope` messages keyed by `tenant_id` to 6-partition Kafka channel topics (`notify.dispatch.email.v1`, `notify.dispatch.webhook.v1`, `notify.dispatch.inapp.v1`), and marks the outbox rows `PUBLISHED`.
 5. **Channel Worker Delivery & Retry/DLQ:** Dedicated virtual-thread channel consumers atomically claim rows (`PROCESSING` with optimistic `claim_seq` fencing) and invoke outbound adapters **outside** DB transactions. Success persists `DELIVERED` (and broadcasts Redis Pub/Sub hints for `/sse/inapp` real-time push). Transient failures move to `RETRYING` with exponential backoff + jitter (`RetryDueNotificationJob`); permanent or exhausted failures materialize on `notify.dlq.v1` into `dead_letter_entries` (`DLQ`) for operator inspection or one-click admin replay.
 6. **End-to-End Telemetry:** W3C `traceparent` context flows from ingestion through PostgreSQL outbox columns and Kafka headers so operators can inspect live health, Grafana dashboards, Loki logs, and Tempo spans across every hop.
+
+</div>
 
 ---
 
@@ -88,7 +100,11 @@ Measured locally on isolated `postgres:16-alpine`, `redis:7-alpine`, and `apache
 | **120 VUs · 30s** | 6,178 / 6,178 (100%) | **0.00%** | 73.69 (`2,835.9 ms`) | **202.54** (`573.1 / 864.6 ms`) | **2.75x** | 71.82 s (104.36 s E2E) | 6,178 / 6,178 (**59.20 msg/s**) | [120vu JSON](assets/benchmarks/notify_k6_120vu_30s_postfix.json) |
 | **200 VUs · 30s** | 7,420 / 7,420 (100%) | **0.00%** | 63.58 (`4,753.6 ms`) | **242.30** (`779.0 / 1,268.9 ms`) | **3.81x** | 82.01 s (114.91 s E2E) | 7,420 / 7,420 (**64.57 msg/s**) | [200vu JSON](assets/benchmarks/notify_k6_200vu_30s_postfix.json) |
 
+<div align="justify">
+
 - **Aggregate Reliability:** **16,416 / 16,416 (100.00%)** API requests accepted (`HTTP 202`) with **`0.00%`** errors, and **16,416 / 16,416 (100.00%)** drained end-to-end through PostgreSQL Outbox &rarr; Kafka &rarr; Worker (`PENDING = 0`). See [notify_drain_postfix.json](assets/benchmarks/notify_drain_postfix.json).
+
+</div>
 
 ### 2. Concurrency, Rate Limiter & Test Suite Verification
 
@@ -304,7 +320,11 @@ erDiagram
 
 ## Observability & Console Gallery
 
+<div align="justify">
+
 Notify ships with a full React 19 UI (Public Live Demo Inbox, Tenant Developer Portal, and Operator Admin Console) alongside pre-provisioned **Grafana**, **Prometheus**, **Loki**, **Tempo**, and **Grafana Alloy** dashboards.
+
+</div>
 
 | Landing & Live Demo Experience | Live Tenant Console & Notifications Explorer |
 | :---: | :---: |
