@@ -7,7 +7,7 @@
 [![Java 25](https://img.shields.io/badge/Java-25_LTS-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](#tech-stack)
 [![Spring Boot 4.0.8](https://img.shields.io/badge/Spring_Boot-4.0.8-6DB33F?style=flat-square&logo=springboot&logoColor=white)](#tech-stack)
 [![React 19](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB)](#tech-stack)
-[![Apache Kafka 3.8](https://img.shields.io/badge/Kafka-3.8_KRaft-231F20?style=flat-square&logo=apachekafka&logoColor=white)](#system-architecture)
+[![Apache Kafka 3.8](https://img.shields.io/badge/Kafka-3.8_KRaft-231F20?style=flat-square&logo=apachekafka&logoColor=white)](#system-architecture--uml-diagrams)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)](#database-schema-er-diagram)
 [![Redis 7](https://img.shields.io/badge/Redis-7_Lua-DC382D?style=flat-square&logo=redis&logoColor=white)](#engineering-guarantees)
 [![Tests Passing](https://img.shields.io/badge/Tests-1%2C304_Backend_%7C_145_Frontend-10B981?style=flat-square)](#verified-benchmarks--test-results)
@@ -20,7 +20,9 @@
 
 ## Table of Contents
 
+- [What Is Notify?](#what-is-notify)
 - [Why Notify?](#why-notify)
+- [End-to-End Application Flow](#end-to-end-application-flow)
 - [Verified Benchmarks & Test Results](#verified-benchmarks--test-results)
 - [System Architecture & UML Diagrams](#system-architecture--uml-diagrams)
   - [Component Architecture](#1-component-architecture)
@@ -36,14 +38,37 @@
 
 ---
 
+## What Is Notify?
+
+**Notify** is a multi-tenant Notification-as-a-Service (NaaS) platform built with **Java 25**, **Spring Boot 4**, **Apache Kafka**, **PostgreSQL**, **Redis**, and **React 19**. It acts as a centralized messaging backbone for applications that need reliable, auditable multi-channel delivery without embedding gateway logic inside every microservice:
+
+- **Three Delivery Channels:** Dispatches transactional **Emails** (via Resend API or deterministic Fake provider), **HMAC-SHA256 Signed Webhooks** (with SSRF DNS pinning), and real-time **In-App Notifications** pushed over **Server-Sent Events (SSE)**.
+- **Multi-Role Web Console:** Includes a **Public Live Demo Sandbox** for instant testing, a **Tenant Developer Portal** for managing templates, scoped `ntf_` API keys, webhook secrets, and delivery timelines, and an **Admin Operations Console** for tenant governance and Dead Letter Queue (DLQ) replay.
+- **Full Observability Suite:** Pre-wired OpenTelemetry instrumentation shipping metrics, structured ECS logs, and distributed traces to **Prometheus**, **Grafana**, **Loki**, and **Tempo**.
+
+---
+
 ## Why Notify?
 
-Sending notifications inline inside core business transactions creates cascading failures when downstream SMTP providers stall or tenant webhook endpoints degrade. **Notify** isolates message ingestion from channel delivery using strict multi-tenant boundaries and ACID-backed asynchronous queuing:
+Sending notifications synchronously inside application request handlers creates tight coupling and cascading failures whenever downstream SMTP APIs slow down or tenant webhooks time out. Notify solves four core reliability problems:
 
-- **Non-Blocking Ingestion (`HTTP 202`):** Validates schema, enforces scoped `X-API-Key` permissions, runs Redis Lua token-bucket rate limiting and idempotency deduplication, then persists both the notification and outbox event in a single PostgreSQL commit (`QUEUED` or `SCHEDULED`).
-- **Crash-Safe Transactional Outbox:** Polls `outbox_events` with `FOR UPDATE SKIP LOCKED` and relays to channel-specific Kafka topics (`notify.dispatch.email.v1`, `notify.dispatch.webhook.v1`, `notify.dispatch.inapp.v1`) without losing events across broker or JVM restarts.
-- **Channel Isolation & Fault Tolerance:** Dedicated virtual-thread workers execute outbound I/O **outside** database transactions, guarded by per-host Resilience4j circuit breakers, channel bulkheads, exponential backoff with jitter, bounded timeouts, and SSRF DNS pinning for webhooks.
-- **Full Auditability & Operator DLQ:** Records every state transition in `notification_status_history`, every delivery attempt in `delivery_attempts`, and materializes exhausted notifications into an interactive Dead Letter Queue (`notify.dlq.v1`) for inspection, replay, or discard.
+1. **Decoupled Latency:** API callers receive an immediate `HTTP 202` acknowledgement in milliseconds rather than waiting on external HTTP/SMTP round-trips.
+2. **Zero Dropped Events Across Crashes:** Persistence and queuing happen in a single ACID PostgreSQL transaction (Transactional Outbox), preventing dual-write drift if Kafka or the app restarts mid-flight.
+3. **Noisy-Neighbor & Retry Isolation:** Atomic Redis Lua token buckets prevent one tenant burst from starving others, while per-host Resilience4j circuit breakers and bulkheads isolate unhealthy webhook receivers.
+4. **Complete Lifecycle Visibility:** Every state transition, attempt latency, provider response snippet, and dead-letter quarantine entry is persisted and queryable for debugging and replay.
+
+---
+
+## End-to-End Application Flow
+
+From initial setup through live delivery and monitoring, requests flow through six stages:
+
+1. **Tenant Onboarding & Setup:** A tenant signs in (`POST /auth/signup` or `/auth/login`), creates a scoped API key (`POST /api/v1/keys`, stored as SHA-256 with plaintext shown once), publishes a Handlebars-style template (`POST /api/v1/templates`), and optionally registers a webhook URL with an encrypted HMAC signing secret (`PUT /api/v1/webhook-endpoint`) — or explores immediately via the unauthenticated Live Demo Sandbox.
+2. **API Ingress & Guards:** A service sends `POST /api/v1/notifications` with `X-API-Key` and an optional `Idempotency-Key`. `ApiKeyAuthenticationFilter` validates credentials and key scopes, `RateLimitService` checks the tenant's Redis Lua token bucket (`429` with `Retry-After` if exceeded), and `IdempotencyService` detects duplicate keys (`202` replay or `409`/`422` conflict).
+3. **Atomic Commit & Scheduling:** Inside one database transaction, `NotificationService` renders any referenced template, snapshots sender metadata, persists the `notifications` record (`QUEUED` or `SCHEDULED` when `scheduledAt` is in the future), appends to `notification_status_history`, and writes a `PENDING` row in `outbox_events`. Scheduled rows are held in PostgreSQL until clustered Quartz releases them at `scheduledAt`.
+4. **Crash-Safe Outbox Relay:** `OutboxRelayService` polls pending `outbox_events` batches using `FOR UPDATE SKIP LOCKED`, publishes `DispatchEnvelope` messages keyed by `tenant_id` to 6-partition Kafka channel topics (`notify.dispatch.email.v1`, `notify.dispatch.webhook.v1`, `notify.dispatch.inapp.v1`), and marks the outbox rows `PUBLISHED`.
+5. **Channel Worker Delivery & Retry/DLQ:** Dedicated virtual-thread channel consumers atomically claim rows (`PROCESSING` with optimistic `claim_seq` fencing) and invoke outbound adapters **outside** DB transactions. Success persists `DELIVERED` (and broadcasts Redis Pub/Sub hints for `/sse/inapp` real-time push). Transient failures move to `RETRYING` with exponential backoff + jitter (`RetryDueNotificationJob`); permanent or exhausted failures materialize on `notify.dlq.v1` into `dead_letter_entries` (`DLQ`) for operator inspection or one-click admin replay.
+6. **End-to-End Telemetry:** W3C `traceparent` context flows from ingestion through PostgreSQL outbox columns and Kafka headers so operators can inspect live health, Grafana dashboards, Loki logs, and Tempo spans across every hop.
 
 ---
 
@@ -370,7 +395,7 @@ npm run dev
 ```bash
 curl -X POST http://localhost:8080/api/v1/notifications \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: nk_live_your_generated_key" \
+  -H "X-API-Key: ntf_your_generated_api_key" \
   -H "Idempotency-Key: order-9482-confirmed" \
   -d '{
     "channel": "EMAIL",
